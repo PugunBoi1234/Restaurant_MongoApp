@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Customer View</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gradient-to-br from-pink-100 via-yellow-100 to-green-100 min-h-screen flex flex-col items-center font-sans">
+
+  <div class="w-full max-w-2xl p-6 mt-10 bg-white/80 rounded-2xl shadow-xl backdrop-blur-md">
+    <h1 class="text-3xl font-extrabold text-center mb-8 text-gray-800 tracking-tight">🍽️ Customer View</h1>
+
+    <div class="mb-6">
+      <label class="font-semibold text-gray-700 mb-2 block">Select Table:</label>
+      <select id="tableSelect" class="w-full p-3 border-2 border-gray-200 rounded-xl focus:ring-2 focus:ring-green-300 focus:outline-none transition"></select>
+    </div>
+
+    <div class="mb-6">
+      <h2 class="text-xl font-semibold text-gray-800 mb-4">Menu</h2>
+      <ul id="menuList" class="space-y-4"></ul>
+    </div>
+
+    <div class="mb-6">
+      <h2 class="text-xl font-semibold text-gray-800 mb-4">Order Summary</h2>
+      <ul id="orderList" class="space-y-2"></ul>
+      <p class="mt-2 text-lg font-bold text-gray-700">Total: $<span id="totalPrice">0.00</span></p>
+      <button onclick="placeOrder()" class="mt-4 w-full py-3 bg-gradient-to-r from-green-400 to-green-600 text-white font-bold rounded-xl hover:from-green-500 hover:to-green-700 transition text-lg shadow">Place Order</button>
+    </div>
+  </div>
+
+  <script>
+    let menuItems = [], orderItems = [], tables = [];
+    const menuList = document.getElementById('menuList');
+    const orderList = document.getElementById('orderList');
+    const totalPrice = document.getElementById('totalPrice');
+    const tableSelect = document.getElementById('tableSelect');
+
+    async function fetchMenu() {
+      const res = await fetch('/api/menus');
+      menuItems = await res.json();
+      renderMenu();
+    }
+
+    async function fetchTables() {
+      const res = await fetch('/api/tables');
+      tables = await res.json();
+      renderTables();
+    }
+
+    function renderMenu() {
+      menuList.innerHTML = '';
+      menuItems.forEach(item => {
+        const li = document.createElement('li');
+        li.className = "bg-white rounded-xl shadow p-4 flex flex-col md:flex-row md:items-center justify-between gap-3";
+        li.innerHTML = `
+          <div>
+            <span class="font-bold text-gray-800">${item.name}</span>
+            <span class="ml-2 text-green-600 font-semibold">$${item.price.toFixed(2)}</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <input type="number" min="1" value="1" class="qty-input w-16 p-2 border rounded-lg focus:ring-2 focus:ring-green-300 transition" />
+            <button class="add-btn px-4 py-2 bg-green-500 text-white rounded-lg hover:bg-green-600 transition font-semibold">Add</button>
+          </div>
+        `;
+        // Add event listeners
+        li.querySelector('.add-btn').onclick = () => {
+          const qty = parseInt(li.querySelector('.qty-input').value, 10);
+          if (qty < 1) return;
+          const existing = orderItems.find(i => i.menuItem === item._id);
+          if (existing) {
+            existing.quantity += qty;
+          } else {
+            orderItems.push({ menuItem: item._id, quantity: qty });
+          }
+          renderOrder();
+        };
+        menuList.appendChild(li);
+      });
+    }
+
+    function renderTables() {
+      tableSelect.innerHTML = '';
+      tables.forEach(t => {
+        const opt = document.createElement('option');
+        opt.value = t._id;
+        opt.textContent = `Table ${t.tableNumber} (${t.isAvailable ? 'Available' : 'Occupied'})`;
+        opt.disabled = !t.isAvailable;
+        tableSelect.appendChild(opt);
+      });
+    }
+
+    function renderOrder() {
+      orderList.innerHTML = '';
+      let total = 0;
+      orderItems.forEach((i, idx) => {
+        const item = menuItems.find(m => m._id === i.menuItem);
+        if (!item) return;
+        const li = document.createElement('li');
+        li.className = "bg-gray-100 rounded-lg px-4 py-2 flex justify-between items-center";
+        li.innerHTML = `
+          <span>${item.name} x ${i.quantity} - $${(item.price * i.quantity).toFixed(2)}</span>
+          <button class="remove-btn px-3 py-1 bg-red-500 text-white rounded hover:bg-red-600 transition text-sm">Remove</button>
+        `;
+        li.querySelector('.remove-btn').onclick = () => {
+          orderItems.splice(idx, 1);
+          renderOrder();
+        };
+        orderList.appendChild(li);
+        total += item.price * i.quantity;
+      });
+      totalPrice.textContent = total.toFixed(2);
+    }
+
+    async function placeOrder() {
+      if (orderItems.length === 0) {
+        alert('No items selected!');
+        return;
+      }
+      const tableId = tableSelect.value;
+      if (!tableId) {
+        alert('Please select a table!');
+        return;
+      }
+      // Calculate total
+      let total = 0;
+      orderItems.forEach(i => {
+        const item = menuItems.find(m => m._id === i.menuItem);
+        if (item) total += item.price * i.quantity;
+      });
+      await fetch('/api/orders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          table: tableId,
+          items: orderItems,
+          staff: '', // Fill with actual staff ID if available
+          status: 'pending',
+          total: total
+        })
+      });
+      orderItems = [];
+      renderOrder();
+      fetchTables();
+      alert('Order placed!');
+    }
+
+    // Initial fetch
+    fetchMenu();
+    fetchTables();
+  </script>
+</body>
+</html>
