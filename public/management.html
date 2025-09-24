@@ -24,6 +24,9 @@
     <div class="mb-10">
       <h2 class="text-2xl font-semibold mb-4 text-gray-800">Tables</h2>
       <ul id="tableList" class="space-y-3 mb-4"></ul>
+      <div class="flex gap-3 mb-4">
+        <!-- Dedupe/Merge tables button removed by request. Server-side dedupe endpoint remains available if needed. -->
+      </div>
       <div class="flex flex-col md:flex-row gap-3">
         <input id="tableNumber" placeholder="Table Number" type="number" class="p-3 border-2 border-gray-200 rounded-xl focus:ring-2 focus:ring-purple-300 focus:outline-none transition w-40">
         <input id="tableCapacity" placeholder="Capacity" type="number" class="p-3 border-2 border-gray-200 rounded-xl focus:ring-2 focus:ring-purple-300 focus:outline-none transition w-40">
@@ -38,25 +41,58 @@
   </div>
 
   <script>
-    const menuList = document.getElementById('menuList');
+  const menuList = document.getElementById('menuList');
     const tableList = document.getElementById('tableList');
     const orderList = document.getElementById('orderList');
+  let menuItems = []; // latest menu data for price lookups
 
     // --- Menu ---
     async function fetchMenu() {
       try {
         const res = await fetch('/api/menus');
         const data = await res.json();
+        menuItems = data;
         menuList.innerHTML = '';
         data.forEach(item => {
           const li = document.createElement('li');
-          li.className = "bg-white rounded-xl shadow p-4 flex justify-between items-center";
-          li.innerHTML = `
-            <span class="font-bold text-gray-800">${item.name}</span>
-            <span class="ml-2 text-green-600 font-semibold">$${item.price.toFixed(2)}</span>
-            <button class="ml-4 px-4 py-2 bg-red-500 text-white rounded-lg hover:bg-red-600 transition font-semibold">Delete</button>
-          `;
-          li.querySelector('button').onclick = () => fetch(`/api/menus/${item._id}`, { method: 'DELETE' }).then(fetchMenu);
+            li.className = "bg-white rounded-xl shadow p-4 flex justify-between items-center";
+            // Render name, editable price input, Save button, and Delete
+            li.innerHTML = `
+              <div class="flex items-center gap-4">
+                <span class="font-bold text-gray-800">${item.name}</span>
+                <input type="number" step="0.01" min="0" class="price-input p-2 border rounded w-28" value="${item.price.toFixed(2)}" />
+                <button class="save-price-btn px-3 py-2 bg-blue-500 text-white rounded hover:bg-blue-600 transition text-sm">Save</button>
+              </div>
+              <button class="ml-4 px-4 py-2 bg-red-500 text-white rounded-lg hover:bg-red-600 transition font-semibold">Delete</button>
+            `;
+            // Delete handler
+            li.querySelector('button:last-of-type').onclick = () => fetch(`/api/menus/${item._id}`, { method: 'DELETE' }).then(fetchMenu);
+            // Save price handler
+            li.querySelector('.save-price-btn').onclick = async () => {
+              const input = li.querySelector('.price-input');
+              const newPrice = parseFloat(input.value);
+              if (isNaN(newPrice) || newPrice < 0) return alert('Enter a valid price');
+              try {
+                const res = await fetch(`/api/menus/${item._id}`, {
+                  method: 'PUT',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ price: newPrice })
+                });
+                if (!res.ok) {
+                  const err = await res.json().catch(() => ({ message: res.statusText }));
+                  console.error('Failed to update price', err);
+                  alert('Failed to update price');
+                  return;
+                }
+                // Refresh menu and orders to reflect price change
+                await fetchMenu();
+                await fetchOrders();
+                await fetchTables();
+              } catch (err) {
+                console.error('Network error updating price', err);
+                alert('Network error while updating price');
+              }
+            };
           menuList.appendChild(li);
         });
       } catch (err) {
@@ -86,15 +122,43 @@
         tableList.innerHTML = '';
         data.forEach(table => {
           const li = document.createElement('li');
-          li.className = "bg-white rounded-xl shadow p-4 flex justify-between items-center";
-          li.innerHTML = `
-            <span class="font-bold text-gray-800">Table ${table.tableNumber ?? 'N/A'}</span>
-            <span class="ml-2 text-purple-600 font-semibold">Capacity: ${table.capacity ?? '?'}</span>
-            <span class="ml-2 ${table.isAvailable ? 'text-green-600' : 'text-red-500'} font-semibold">${table.isAvailable ? 'Available' : 'Occupied'}</span>
-            <button class="ml-4 px-4 py-2 bg-red-500 text-white rounded-lg hover:bg-red-600 transition font-semibold">Delete</button>
-          `;
-          li.querySelector('button').onclick = () => fetch(`/api/tables/${table._id}`, { method: 'DELETE' }).then(fetchTables);
-          tableList.appendChild(li);
+            li.className = "bg-white rounded-xl shadow p-4 flex justify-between items-center";
+            li.innerHTML = `
+              <div class="flex items-center gap-3">
+                <span class="font-bold text-gray-800">Table ${table.tableNumber ?? 'N/A'}</span>
+                <span class="ml-2 text-purple-600 font-semibold">Capacity: ${table.capacity ?? '?'}</span>
+                <span class="ml-2 ${table.isAvailable ? 'text-green-600' : 'text-red-500'} font-semibold">${table.isAvailable ? 'Available' : 'Occupied'}</span>
+              </div>
+              <div class="flex items-center gap-2">
+                <button class="availability-btn px-3 py-2 ${table.isAvailable ? 'bg-yellow-400' : 'bg-green-500'} text-white rounded hover:opacity-90 text-sm">${table.isAvailable ? 'Mark Occupied' : 'Mark Available'}</button>
+                <button class="ml-2 px-4 py-2 bg-red-500 text-white rounded-lg hover:bg-red-600 transition font-semibold">Delete</button>
+              </div>
+            `;
+            // Delete handler (last button)
+            li.querySelector('button:last-of-type').onclick = () => fetch(`/api/tables/${table._id}`, { method: 'DELETE' }).then(fetchTables);
+            // Availability toggle handler
+            li.querySelector('.availability-btn').onclick = async () => {
+              const newVal = !table.isAvailable;
+              try {
+                const res = await fetch(`/api/tables/${table._id}`, {
+                  method: 'PUT',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ isAvailable: newVal })
+                });
+                if (!res.ok) {
+                  const err = await res.json().catch(() => ({ message: res.statusText }));
+                  console.error('Failed to update availability', err);
+                  alert('Failed to update availability');
+                  return;
+                }
+                await fetchTables();
+                await fetchOrders();
+              } catch (err) {
+                console.error('Network error updating availability', err);
+                alert('Network error when updating table availability');
+              }
+            };
+            tableList.appendChild(li);
         });
       } catch (err) {
         console.error('Failed to fetch tables:', err);
@@ -105,11 +169,29 @@
       const tableNumber = parseInt(document.getElementById('tableNumber').value);
       const capacity = parseInt(document.getElementById('tableCapacity').value);
       if (isNaN(tableNumber) || tableNumber <= 0 || isNaN(capacity) || capacity <= 0) return alert('Enter valid table number and capacity!');
-      await fetch('/api/tables', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ tableNumber, capacity })
-      });
+      // Check if a table with same tableNumber already exists. If so, update it instead of creating duplicate.
+      try {
+        const existingRes = await fetch('/api/tables');
+        const existing = await existingRes.json();
+        const found = existing.find(t => t.tableNumber === tableNumber);
+        if (found) {
+          // Update existing table (keep its isAvailable unless you want to override)
+          await fetch(`/api/tables/${found._id}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ tableNumber, capacity })
+          });
+        } else {
+          await fetch('/api/tables', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ tableNumber, capacity })
+          });
+        }
+      } catch (err) {
+        console.error('Failed to add/update table', err);
+        alert('Failed to add/update table');
+      }
       document.getElementById('tableNumber').value = '';
       document.getElementById('tableCapacity').value = '';
       fetchTables();
@@ -127,23 +209,105 @@
           li.className = "bg-white rounded-xl shadow p-4 flex flex-col md:flex-row md:justify-between md:items-center gap-2";
 
           const tableNumber = order.table?.tableNumber ?? 'N/A';
-          const total = typeof order.total === 'number' ? order.total.toFixed(2) : '0.00';
-          const itemsText = order.items?.map(i => i.menuItem?.name ? `${i.menuItem.name} x ${i.quantity}` : `Unknown x ${i.quantity}`).join(', ');
+              // Compute total from current menu prices (fall back to stored order.total)
+              const computedTotal = (order.items || []).reduce((acc, it) => {
+                // menuId may be populated object or id
+                const menuId = it.menuItem?._id || it.menuItem;
+                // Prefer populated price from order item
+                const orderPrice = it.menuItem && it.menuItem.price != null ? it.menuItem.price : null;
+                if (orderPrice != null) return acc + orderPrice * it.quantity;
+                // Otherwise lookup in latest menuItems
+                const menu = menuItems.find(m => (m._id === menuId) || (m._id === (menuId || '').toString()));
+                const price = menu && menu.price != null ? menu.price : 0;
+                return acc + price * it.quantity;
+              }, 0);
+              const total = (typeof computedTotal === 'number' && !isNaN(computedTotal)) ? computedTotal.toFixed(2) : ((typeof order.total === 'number') ? order.total.toFixed(2) : '0.00');
+            // Build items HTML with +/- controls for staff to adjust quantities
+            const itemsHtml = (order.items || []).map(i => {
+              const name = i.menuItem?.name || 'Unknown';
+              const menuId = i.menuItem?._id || i.menuItem;
+              return `
+                <div class="flex items-center gap-2 mt-1">
+                  <span class="text-sm text-gray-700">${name} x <strong>${i.quantity}</strong></span>
+                  <button data-menu="${menuId}" data-order="${order._id}" class="inc-btn px-2 py-1 bg-green-500 text-white rounded hover:bg-green-600 text-sm">+</button>
+                  <button data-menu="${menuId}" data-order="${order._id}" class="dec-btn px-2 py-1 bg-yellow-500 text-white rounded hover:bg-yellow-600 text-sm">-</button>
+                </div>`;
+            }).join('');
 
-          li.innerHTML = `
-            <div>
-              <span class="font-bold text-gray-800">Table ${tableNumber}</span>
-              <span class="ml-2 text-gray-600">Status: ${order.status ?? 'N/A'}</span>
-              <span class="ml-2 text-green-600 font-semibold">Total: $${total}</span>
-              <div class="text-sm text-gray-500 mt-1">Items: ${itemsText ?? 'N/A'}</div>
-            </div>
-            <button class="px-4 py-2 bg-red-500 text-white rounded-lg hover:bg-red-600 transition font-semibold self-end md:self-auto">Delete</button>
-          `;
-          li.querySelector('button').onclick = () => {
-            fetch(`/api/orders/${order._id}`, { method: 'DELETE' })
-              .then(fetchOrders)
-              .then(fetchTables);
-          };
+            li.innerHTML = `
+              <div>
+                <span class="font-bold text-gray-800">Table ${tableNumber}</span>
+                <span class="ml-2 text-gray-600">Status: ${order.status ?? 'N/A'}</span>
+                <span class="ml-2 text-green-600 font-semibold">Total: $${total}</span>
+                <div class="text-sm text-gray-500 mt-1">${itemsHtml || 'N/A'}</div>
+              </div>
+              <button class="delete-order-btn px-4 py-2 bg-red-500 text-white rounded-lg hover:bg-red-600 transition font-semibold self-end md:self-auto">Delete</button>
+            `;
+            // Delete handler uses explicit selector to avoid matching inc/dec buttons
+            const deleteBtn = li.querySelector('.delete-order-btn');
+            if (deleteBtn) {
+              deleteBtn.onclick = () => {
+                fetch(`/api/orders/${order._id}`, { method: 'DELETE' })
+                  .then(fetchOrders)
+                  .then(fetchTables);
+              };
+            }
+
+            // Attach handlers for inc/dec buttons immediately
+            li.querySelectorAll('.inc-btn').forEach(btn => {
+              btn.onclick = async (e) => {
+                const menuId = btn.getAttribute('data-menu');
+                const orderId = btn.getAttribute('data-order');
+                console.log('inc clicked', { orderId, menuId });
+                btn.disabled = true;
+                try {
+                  const res = await fetch(`/api/orders/${orderId}/items`, {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ action: 'inc', menuItem: menuId })
+                  });
+                  if (!res.ok) {
+                    const err = await res.json().catch(() => ({ message: res.statusText }));
+                    console.error('PATCH failed', err);
+                    alert('Update failed: ' + (err.error || err.message || res.statusText));
+                  }
+                } catch (err) {
+                  console.error('Network error on PATCH inc', err);
+                  alert('Network error when updating order');
+                } finally {
+                  btn.disabled = false;
+                  fetchOrders();
+                  fetchTables();
+                }
+              };
+            });
+            li.querySelectorAll('.dec-btn').forEach(btn => {
+              btn.onclick = async (e) => {
+                const menuId = btn.getAttribute('data-menu');
+                const orderId = btn.getAttribute('data-order');
+                console.log('dec clicked', { orderId, menuId });
+                btn.disabled = true;
+                try {
+                  const res = await fetch(`/api/orders/${orderId}/items`, {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ action: 'dec', menuItem: menuId })
+                  });
+                  if (!res.ok) {
+                    const err = await res.json().catch(() => ({ message: res.statusText }));
+                    console.error('PATCH failed', err);
+                    alert('Update failed: ' + (err.error || err.message || res.statusText));
+                  }
+                } catch (err) {
+                  console.error('Network error on PATCH dec', err);
+                  alert('Network error when updating order');
+                } finally {
+                  btn.disabled = false;
+                  fetchOrders();
+                  fetchTables();
+                }
+              };
+            });
           orderList.appendChild(li);
         });
       } catch (err) {
@@ -157,6 +321,8 @@
       await fetchTables();
       await fetchOrders();
     }
+
+    // Dedupe UI button removed. Server-side endpoint '/api/tables/dedupe' is still available for manual/administrative use.
 
     refreshData();
     setInterval(refreshData, 5000);

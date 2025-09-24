@@ -7,12 +7,7 @@ const Table = require('./models/Table');
 const User = require('./models/User');
 const Order = require('./models/Order');
 
-const orderSchema = new mongoose.Schema({
-    staff: { type: String, required: true },
-    // other fields...
-});
-
-const Order = mongoose.model('Order', orderSchema);
+// Use Order model from ./models/Order (imported above)
 
 async function seedDatabase() {
     try {
@@ -115,19 +110,3 @@ async function seedDatabase() {
 }
 
 seedDatabase();
-
-app.post('/orders', async (req, res) => {
-  try {
-    const { staff, ...otherFields } = req.body;
-    if (!staff) {
-      return res.status(400).json({ error: 'Staff field is required' });
-    }
-    const order = new Order({ staff, ...otherFields });
-    await order.save();
-    res.status(201).json(order);
-  } catch (error) {
-    console.error('Error creating order:', error);
-    res.status(500).json({ error: error.message });
-  }
-  console.log(req.body);
-});

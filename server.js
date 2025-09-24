@@ -9,6 +9,12 @@ const PORT = process.env.PORT || 3000;
 app.use(bodyParser.json());
 app.use(express.static(path.join(__dirname, 'public')));
 
+// Simple request logger to help debugging
+app.use((req, res, next) => {
+  console.log('[REQ]', req.method, req.path);
+  next();
+});
+
 app.use('/api/menus', require('./routes/menuRoutes'));
 app.use('/api/tables', require('./routes/tableRoutes'));
 app.use('/api/orders', require('./routes/orderRoutes'));

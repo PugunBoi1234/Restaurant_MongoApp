@@ -22,19 +22,24 @@
     </div>
 
     <div class="mb-6">
-      <h2 class="text-xl font-semibold text-gray-800 mb-4">Order Summary</h2>
+      <h2 class="text-xl font-semibold text-gray-800 mb-4">Existing Order (Read-only)</h2>
+      <div id="currentOrder" class="mb-4 text-sm text-gray-600">No current order for this table.</div>
+
+      <h2 class="text-xl font-semibold text-gray-800 mb-4">New Order (what you are about to add)</h2>
       <ul id="orderList" class="space-y-2"></ul>
       <p class="mt-2 text-lg font-bold text-gray-700">Total: $<span id="totalPrice">0.00</span></p>
       <button onclick="placeOrder()" class="mt-4 w-full py-3 bg-gradient-to-r from-green-400 to-green-600 text-white font-bold rounded-xl hover:from-green-500 hover:to-green-700 transition text-lg shadow">Place Order</button>
+      <p class="mt-2 text-sm text-gray-500">Note: Existing orders for the table are read-only here. Adding a new order will create a separate order (won't change previous items).</p>
     </div>
   </div>
 
   <script>
-    let menuItems = [], orderItems = [], tables = [];
+  let menuItems = [], orderItems = [], tables = [], currentOrder = null;
     const menuList = document.getElementById('menuList');
     const orderList = document.getElementById('orderList');
     const totalPrice = document.getElementById('totalPrice');
     const tableSelect = document.getElementById('tableSelect');
+  const currentOrderDiv = document.getElementById('currentOrder');
 
     async function fetchMenu() {
       const res = await fetch('/api/menus');
@@ -85,9 +90,15 @@
         const opt = document.createElement('option');
         opt.value = t._id;
         opt.textContent = `Table ${t.tableNumber} (${t.isAvailable ? 'Available' : 'Occupied'})`;
-        opt.disabled = !t.isAvailable;
+        // Allow selecting occupied tables so customers can add to existing orders
         tableSelect.appendChild(opt);
       });
+      // If there's at least one table selected, try to fetch its current order
+      tableSelect.onchange = () => fetchTableOrder(tableSelect.value);
+      if (tableSelect.options.length > 0 && !tableSelect.value) {
+        tableSelect.selectedIndex = 0;
+        fetchTableOrder(tableSelect.value);
+      }
     }
 
     function renderOrder() {
@@ -128,7 +139,8 @@
         const item = menuItems.find(m => m._id === i.menuItem);
         if (item) total += item.price * i.quantity;
       });
-      await fetch('/api/orders', {
+      // Send order (backend will merge into an existing open order for the same table by default)
+      const res = await fetch('/api/orders', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -136,18 +148,74 @@
           items: orderItems,
           staff: '', // Fill with actual staff ID if available
           status: 'pending',
-          total: total
+          total: total,
+          // no createNew flag: merge into existing order when applicable
         })
       });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        alert('Failed to place order: ' + (err.error || res.statusText));
+        return;
+      }
+      // Clear local selection, then refresh data
       orderItems = [];
       renderOrder();
-      fetchTables();
+      await fetchMenu();
+      await fetchTables();
+      // Re-fetch the table's current order (read-only) and tables/menu
+      await fetchMenu();
+      await fetchTables();
+      await fetchTableOrder(tableId);
       alert('Order placed!');
+    }
+
+    // Fetch current order for a table (pending/served) so customers see existing items
+    // Fetch current order for a table (pending/served) so customers see existing items but cannot edit them here
+    async function fetchTableOrder(tableId) {
+      if (!tableId) {
+        currentOrder = null;
+        renderCurrentOrder();
+        return;
+      }
+      const res = await fetch('/api/orders');
+      if (!res.ok) {
+        currentOrder = null;
+        renderCurrentOrder();
+        return;
+      }
+      const orders = await res.json();
+      const tableOrder = orders.find(o => o.table && o.table._id === tableId && (o.status === 'pending' || o.status === 'served'));
+      if (tableOrder) {
+        currentOrder = tableOrder;
+      } else {
+        currentOrder = null;
+      }
+      // Do NOT prefill orderItems with existing order — customers add a new order instead
+      renderCurrentOrder();
+      // Keep user's new-order selection intact (don't overwrite orderItems)
+    }
+
+    function renderCurrentOrder() {
+      if (!currentOrder) {
+        currentOrderDiv.textContent = 'No current order for this table.';
+        return;
+      }
+      const itemsText = (currentOrder.items || []).map(it => {
+        const name = it.menuItem?.name || (it.menuItem || 'Unknown');
+        return `${name} x ${it.quantity}`;
+      }).join(', ');
+      currentOrderDiv.textContent = `Status: ${currentOrder.status || 'N/A'} | Items: ${itemsText || 'N/A'} | Total: $${(currentOrder.total || 0).toFixed(2)}`;
     }
 
     // Initial fetch
     fetchMenu();
     fetchTables();
+    // Poll for table/order updates so management changes appear in near-real-time
+    setInterval(async () => {
+      await fetchTables();
+      // If a table is selected, refresh its current order too
+      if (tableSelect.value) await fetchTableOrder(tableSelect.value);
+    }, 3000);
   </script>
 </body>
 </html>
