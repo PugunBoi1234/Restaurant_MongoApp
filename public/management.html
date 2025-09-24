@@ -42,32 +42,32 @@
     const tableList = document.getElementById('tableList');
     const orderList = document.getElementById('orderList');
 
+    // --- Menu ---
     async function fetchMenu() {
-      const res = await fetch('/api/menus');
-      const data = await res.json();
-      menuList.innerHTML = '';
-      data.forEach(item => {
-        const li = document.createElement('li');
-        li.className = "bg-white rounded-xl shadow p-4 flex justify-between items-center";
-        li.innerHTML = `
-          <span class="font-bold text-gray-800">${item.name}</span>
-          <span class="ml-2 text-green-600 font-semibold">$${item.price.toFixed(2)}</span>
-          <button class="ml-4 px-4 py-2 bg-red-500 text-white rounded-lg hover:bg-red-600 transition font-semibold">Delete</button>
-        `;
-        li.querySelector('button').onclick = () => {
-          fetch(`/api/menus/${item._id}`, { method: 'DELETE' }).then(fetchMenu);
-        };
-        menuList.appendChild(li);
-      });
+      try {
+        const res = await fetch('/api/menus');
+        const data = await res.json();
+        menuList.innerHTML = '';
+        data.forEach(item => {
+          const li = document.createElement('li');
+          li.className = "bg-white rounded-xl shadow p-4 flex justify-between items-center";
+          li.innerHTML = `
+            <span class="font-bold text-gray-800">${item.name}</span>
+            <span class="ml-2 text-green-600 font-semibold">$${item.price.toFixed(2)}</span>
+            <button class="ml-4 px-4 py-2 bg-red-500 text-white rounded-lg hover:bg-red-600 transition font-semibold">Delete</button>
+          `;
+          li.querySelector('button').onclick = () => fetch(`/api/menus/${item._id}`, { method: 'DELETE' }).then(fetchMenu);
+          menuList.appendChild(li);
+        });
+      } catch (err) {
+        console.error('Failed to fetch menu:', err);
+      }
     }
 
     async function addMenu() {
       const name = document.getElementById('menuName').value.trim();
       const price = parseFloat(document.getElementById('menuPrice').value);
-      if (!name || isNaN(price) || price <= 0) {
-        alert('Enter valid menu name and price!');
-        return;
-      }
+      if (!name || isNaN(price) || price <= 0) return alert('Enter valid menu name and price!');
       await fetch('/api/menus', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -78,33 +78,33 @@
       fetchMenu();
     }
 
+    // --- Tables ---
     async function fetchTables() {
-      const res = await fetch('/api/tables');
-      const data = await res.json();
-      tableList.innerHTML = '';
-      data.forEach(table => {
-        const li = document.createElement('li');
-        li.className = "bg-white rounded-xl shadow p-4 flex justify-between items-center";
-        li.innerHTML = `
-          <span class="font-bold text-gray-800">Table ${table.tableNumber}</span>
-          <span class="ml-2 text-purple-600 font-semibold">Capacity: ${table.capacity}</span>
-          <span class="ml-2 ${table.isAvailable ? 'text-green-600' : 'text-red-500'} font-semibold">${table.isAvailable ? 'Available' : 'Occupied'}</span>
-          <button class="ml-4 px-4 py-2 bg-red-500 text-white rounded-lg hover:bg-red-600 transition font-semibold">Delete</button>
-        `;
-        li.querySelector('button').onclick = () => {
-          fetch(`/api/tables/${table._id}`, { method: 'DELETE' }).then(fetchTables);
-        };
-        tableList.appendChild(li);
-      });
+      try {
+        const res = await fetch('/api/tables');
+        const data = await res.json();
+        tableList.innerHTML = '';
+        data.forEach(table => {
+          const li = document.createElement('li');
+          li.className = "bg-white rounded-xl shadow p-4 flex justify-between items-center";
+          li.innerHTML = `
+            <span class="font-bold text-gray-800">Table ${table.tableNumber ?? 'N/A'}</span>
+            <span class="ml-2 text-purple-600 font-semibold">Capacity: ${table.capacity ?? '?'}</span>
+            <span class="ml-2 ${table.isAvailable ? 'text-green-600' : 'text-red-500'} font-semibold">${table.isAvailable ? 'Available' : 'Occupied'}</span>
+            <button class="ml-4 px-4 py-2 bg-red-500 text-white rounded-lg hover:bg-red-600 transition font-semibold">Delete</button>
+          `;
+          li.querySelector('button').onclick = () => fetch(`/api/tables/${table._id}`, { method: 'DELETE' }).then(fetchTables);
+          tableList.appendChild(li);
+        });
+      } catch (err) {
+        console.error('Failed to fetch tables:', err);
+      }
     }
 
     async function addTable() {
       const tableNumber = parseInt(document.getElementById('tableNumber').value);
       const capacity = parseInt(document.getElementById('tableCapacity').value);
-      if (isNaN(tableNumber) || tableNumber <= 0 || isNaN(capacity) || capacity <= 0) {
-        alert('Enter valid table number and capacity!');
-        return;
-      }
+      if (isNaN(tableNumber) || tableNumber <= 0 || isNaN(capacity) || capacity <= 0) return alert('Enter valid table number and capacity!');
       await fetch('/api/tables', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -115,41 +115,51 @@
       fetchTables();
     }
 
+    // --- Orders ---
     async function fetchOrders() {
-      const res = await fetch('/api/orders');
-      const data = await res.json();
-      orderList.innerHTML = '';
-      data.forEach(order => {
-        const li = document.createElement('li');
-        li.className = "bg-white rounded-xl shadow p-4 flex flex-col md:flex-row md:justify-between md:items-center gap-2";
-        const itemsText = order.items.map(i => `${i.menuItem.name} x ${i.quantity}`).join(', ');
-        li.innerHTML = `
-          <div>
-            <span class="font-bold text-gray-800">Table ${order.table.tableNumber}</span>
-            <span class="ml-2 text-gray-600">Status: ${order.status}</span>
-            <span class="ml-2 text-green-600 font-semibold">Total: $${order.total.toFixed(2)}</span>
-            <div class="text-sm text-gray-500 mt-1">Items: ${itemsText}</div>
-          </div>
-          <button class="px-4 py-2 bg-red-500 text-white rounded-lg hover:bg-red-600 transition font-semibold self-end md:self-auto">Delete</button>
-        `;
-        li.querySelector('button').onclick = () => {
-          fetch(`/api/orders/${order._id}`, { method: 'DELETE' })
-            .then(fetchOrders)
-            .then(fetchTables);
-        };
-        orderList.appendChild(li);
-      });
+      try {
+        const res = await fetch('/api/orders');
+        const data = await res.json();
+        console.log('Fetched orders:', data);
+        orderList.innerHTML = '';
+        data.forEach(order => {
+          const li = document.createElement('li');
+          li.className = "bg-white rounded-xl shadow p-4 flex flex-col md:flex-row md:justify-between md:items-center gap-2";
+
+          const tableNumber = order.table?.tableNumber ?? 'N/A';
+          const total = typeof order.total === 'number' ? order.total.toFixed(2) : '0.00';
+          const itemsText = order.items?.map(i => i.menuItem?.name ? `${i.menuItem.name} x ${i.quantity}` : `Unknown x ${i.quantity}`).join(', ');
+
+          li.innerHTML = `
+            <div>
+              <span class="font-bold text-gray-800">Table ${tableNumber}</span>
+              <span class="ml-2 text-gray-600">Status: ${order.status ?? 'N/A'}</span>
+              <span class="ml-2 text-green-600 font-semibold">Total: $${total}</span>
+              <div class="text-sm text-gray-500 mt-1">Items: ${itemsText ?? 'N/A'}</div>
+            </div>
+            <button class="px-4 py-2 bg-red-500 text-white rounded-lg hover:bg-red-600 transition font-semibold self-end md:self-auto">Delete</button>
+          `;
+          li.querySelector('button').onclick = () => {
+            fetch(`/api/orders/${order._id}`, { method: 'DELETE' })
+              .then(fetchOrders)
+              .then(fetchTables);
+          };
+          orderList.appendChild(li);
+        });
+      } catch (err) {
+        console.error('Failed to fetch orders:', err);
+      }
     }
 
-    setInterval(() => {
-      fetchMenu();
-      fetchTables();
-      fetchOrders();
-    }, 5000);
+    // --- Initial & periodic refresh ---
+    async function refreshData() {
+      await fetchMenu();
+      await fetchTables();
+      await fetchOrders();
+    }
 
-    fetchMenu();
-    fetchTables();
-    fetchOrders();
+    refreshData();
+    setInterval(refreshData, 5000);
   </script>
 </body>
 </html>
